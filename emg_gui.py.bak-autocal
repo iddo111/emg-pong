@@ -1,0 +1,670 @@
+#!/usr/bin/env python3
+"""EMG experiment GUI -- AD8232 surface EMG -> live signal + Pong, no hardware needed.
+
+A single tkinter window for the subconscious / voluntary EMG-Pong rig:
+
+  * Top bar: serial-port dropdown (auto-populated), baud, a Simulation checkbox
+    (synthetic EMG so it runs with NO Arduino), Connect/Disconnect, Start/Stop.
+  * Live signal panel: a scrolling Canvas with the raw trace, the smoothed
+    envelope, and a movable threshold line. Shows "electrode loose" when the
+    Arduino sends the leads-off sentinel (-1).
+  * Controls: threshold slider, gain/sensitivity slider, and a mode radio --
+    "Voluntary flex -> paddle" vs "Subconscious / ideomotor" (lower adaptive
+    threshold). Both reuse the envelope/threshold logic from emg_pong.py.
+  * Pong panel: ball + your paddle (driven by envelope vs threshold) + an
+    auto/AI opponent paddle + live score, at a slow friendly speed.
+  * Status bar: current envelope value, hit count, connection state.
+
+Serial is read on a background thread into a queue; the tk main loop polls the
+queue and never blocks. Disconnect / window-close shut the thread + port down.
+
+Run it:
+    python emg_gui.py                 # opens the window (Simulation pre-checked)
+    python emg_gui.py --selftest      # builds window, pumps ~2s of sim, exits 0
+
+This is a maker / biofeedback toy, NOT a medical device.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import queue
+import sys
+import threading
+import time
+from typing import List, Optional
+
+# Reuse the proven signal + Pong logic from the existing rig so behaviour matches
+# emg_pong.py exactly (same envelope, threshold, calibration, and Pong physics).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from emg_pong import (  # noqa: E402
+    ADC_MAX,
+    EMGProcessor,
+    EMGProcessorConfig,
+    PongEnv,
+    SimEMGSource,
+    WIDTH,
+    HEIGHT,
+    PADDLE_H,
+)
+
+SENTINEL_LEADS_OFF = -1  # matches ad8232_emg.ino: emitted when an electrode is off
+
+# --------------------------------------------------------------------------- #
+# Serial reader thread. Opens the port, reads newline-delimited integers, and
+# pushes each parsed sample (or the leads-off sentinel) onto a queue. All the
+# blocking I/O lives here so the tk main loop stays responsive.
+# --------------------------------------------------------------------------- #
+class SerialReader(threading.Thread):
+    def __init__(self, port: str, baud: int, out_q: "queue.Queue[float]",
+                 status_cb=None):
+        super().__init__(daemon=True)
+        self.port = port
+        self.baud = baud
+        self.out_q = out_q
+        self.status_cb = status_cb
+        self._stop = threading.Event()
+        self._ser = None
+        self.error: Optional[str] = None
+
+    def run(self) -> None:
+        try:
+            import serial  # lazy: only needed when actually connecting
+        except ImportError:
+            self.error = "pyserial not installed (pip install pyserial)"
+            if self.status_cb:
+                self.status_cb(self.error)
+            return
+        try:
+            self._ser = serial.Serial(self.port, self.baud, timeout=0.2)
+        except Exception as exc:  # noqa: BLE001
+            self.error = f"open {self.port} failed: {exc}"
+            if self.status_cb:
+                self.status_cb(self.error)
+            return
+        time.sleep(2.0)  # let the Arduino reset/settle after the port opens
+        try:
+            self._ser.reset_input_buffer()
+        except Exception:  # noqa: BLE001
+            pass
+        if self.status_cb:
+            self.status_cb(f"connected {self.port} @ {self.baud}")
+        while not self._stop.is_set():
+            try:
+                line = self._ser.readline().decode("ascii", errors="ignore").strip()
+            except Exception as exc:  # noqa: BLE001
+                self.error = f"read error: {exc}"
+                if self.status_cb:
+                    self.status_cb(self.error)
+                break
+            if not line:
+                continue
+            for token in line.replace(",", " ").replace(":", " ").split():
+                try:
+                    val = float(token)
+                except ValueError:
+                    continue
+                if val < 0:
+                    self._put(SENTINEL_LEADS_OFF)
+                else:
+                    self._put(max(0.0, min(ADC_MAX, val)))
+                break
+        try:
+            if self._ser:
+                self._ser.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _put(self, v: float) -> None:
+        try:
+            self.out_q.put_nowait(v)
+        except queue.Full:
+            pass
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+# --------------------------------------------------------------------------- #
+# Simulation source feeder thread: pushes synthetic EMG onto the same queue so
+# the rest of the app can't tell sim from real hardware.
+# --------------------------------------------------------------------------- #
+class SimReader(threading.Thread):
+    def __init__(self, out_q: "queue.Queue[float]", rate_hz: float = 500.0,
+                 seed: int = 0):
+        super().__init__(daemon=True)
+        self.out_q = out_q
+        self.rate_hz = rate_hz
+        self._src = SimEMGSource(rate_hz=rate_hz, seed=seed)
+        self._stop = threading.Event()
+
+    def run(self) -> None:
+        dt = 1.0 / self.rate_hz
+        # Emit in small batches on a wall-clock pace so it feels real-time but
+        # doesn't busy-spin one sample at a time.
+        batch = max(1, int(self.rate_hz / 100))  # ~100 batches/sec
+        period = batch * dt
+        nxt = time.perf_counter()
+        while not self._stop.is_set():
+            for _ in range(batch):
+                try:
+                    self.out_q.put_nowait(next(self._src))
+                except queue.Full:
+                    break
+            nxt += period
+            sleep = nxt - time.perf_counter()
+            if sleep > 0:
+                time.sleep(sleep)
+            else:
+                nxt = time.perf_counter()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+# --------------------------------------------------------------------------- #
+# The GUI application.
+# --------------------------------------------------------------------------- #
+class EMGGuiApp:
+    SIGNAL_W = 760
+    SIGNAL_H = 200
+    PONG_W = 760
+    PONG_H = 260
+    TRACE_LEN = SIGNAL_W  # one x-pixel per stored sample
+
+    def __init__(self, root, selftest: bool = False):
+        import tkinter as tk
+        from tkinter import ttk
+        self.tk = tk
+        self.ttk = ttk
+        self.root = root
+        self.selftest = selftest
+
+        root.title("Claude — EMG Experiment (AD8232 → signal + Pong)")
+        root.configure(bg="#0a0c12")
+
+        self.sample_q: "queue.Queue[float]" = queue.Queue(maxsize=20000)
+        self.reader = None            # SerialReader or SimReader
+        self.running = False          # game/processing loop active
+        self.connected = False
+
+        # Signal-processing state (reuses emg_pong's EMGProcessor).
+        self.proc = self._make_processor()
+        self.env = PongEnv(seed=0)
+        self.hits = 0
+        self.misses = 0
+        self.leads_off = False
+        self.last_raw = ADC_MAX * 0.5
+        self.last_envelope = 0.0
+
+        # Rolling traces for the scrolling signal canvas (raw + envelope).
+        self.raw_trace: List[float] = []
+        self.env_trace: List[float] = []
+
+        # AI opponent paddle position.
+        self.ai_paddle_y = 0.5
+
+        self._build_top_bar()
+        self._build_signal_panel()
+        self._build_controls()
+        self._build_pong_panel()
+        self._build_status_bar()
+
+        self._refresh_ports()
+
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+        # Periodic pumps.
+        self._poll_job = None
+        self._draw_job = None
+        self._schedule_poll()
+        self._schedule_draw()
+
+    # -- processor ---------------------------------------------------------- #
+    def _make_processor(self) -> EMGProcessor:
+        # "binary" mode: flex -> paddle up, relax -> down (same as emg_pong).
+        return EMGProcessor(EMGProcessorConfig(
+            threshold_frac=0.18,
+            mode="binary",
+            auto_calibrate=True,
+        ))
+
+    # -- widgets ------------------------------------------------------------ #
+    def _build_top_bar(self):
+        tk, ttk = self.tk, self.ttk
+        bar = tk.Frame(self.root, bg="#11141d")
+        bar.pack(fill="x", padx=6, pady=4)
+
+        tk.Label(bar, text="Port", fg="#cfd6e4", bg="#11141d").pack(side="left", padx=(4, 2))
+        self.port_var = tk.StringVar()
+        self.port_combo = ttk.Combobox(bar, textvariable=self.port_var, width=14,
+                                       state="readonly")
+        self.port_combo.pack(side="left", padx=2)
+        tk.Button(bar, text="↻", command=self._refresh_ports, width=2).pack(
+            side="left", padx=2)
+
+        tk.Label(bar, text="Baud", fg="#cfd6e4", bg="#11141d").pack(side="left", padx=(10, 2))
+        self.baud_var = tk.StringVar(value="115200")
+        ttk.Combobox(bar, textvariable=self.baud_var, width=8, state="normal",
+                     values=("9600", "57600", "115200", "230400")).pack(side="left", padx=2)
+
+        self.sim_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(bar, text="Simulation", variable=self.sim_var,
+                       fg="#ffd479", bg="#11141d", selectcolor="#11141d",
+                       activebackground="#11141d", activeforeground="#ffd479",
+                       command=self._on_sim_toggle).pack(side="left", padx=(12, 2))
+
+        self.connect_btn = tk.Button(bar, text="Connect", width=10,
+                                     command=self.on_connect)
+        self.connect_btn.pack(side="left", padx=(12, 2))
+        self.start_btn = tk.Button(bar, text="Start", width=8,
+                                   command=self.on_start, state="disabled")
+        self.start_btn.pack(side="left", padx=2)
+
+    def _build_signal_panel(self):
+        tk = self.tk
+        frame = tk.Frame(self.root, bg="#0a0c12")
+        frame.pack(fill="x", padx=6, pady=(2, 2))
+        tk.Label(frame, text="Live signal  (raw / envelope / threshold)",
+                 fg="#9aa6bd", bg="#0a0c12", anchor="w").pack(fill="x")
+        self.signal_canvas = tk.Canvas(frame, width=self.SIGNAL_W, height=self.SIGNAL_H,
+                                       bg="#05070d", highlightthickness=1,
+                                       highlightbackground="#1d2230")
+        self.signal_canvas.pack()
+
+    def _build_controls(self):
+        tk = self.tk
+        frame = tk.Frame(self.root, bg="#0a0c12")
+        frame.pack(fill="x", padx=6, pady=2)
+
+        # Threshold slider (fraction of full scale, like emg_pong --threshold).
+        tk.Label(frame, text="Threshold", fg="#cfd6e4", bg="#0a0c12").grid(
+            row=0, column=0, sticky="w", padx=4)
+        self.threshold_var = tk.DoubleVar(value=0.18)
+        self.threshold_scale = tk.Scale(
+            frame, from_=0.02, to=0.60, resolution=0.01, orient="horizontal",
+            length=240, variable=self.threshold_var, bg="#0a0c12", fg="#cfd6e4",
+            troughcolor="#1d2230", highlightthickness=0,
+            command=self._on_threshold)
+        self.threshold_scale.grid(row=0, column=1, padx=4)
+
+        # Gain / sensitivity: multiplies the envelope before thresholding.
+        tk.Label(frame, text="Gain", fg="#cfd6e4", bg="#0a0c12").grid(
+            row=0, column=2, sticky="w", padx=4)
+        self.gain_var = tk.DoubleVar(value=1.0)
+        tk.Scale(frame, from_=0.25, to=4.0, resolution=0.05, orient="horizontal",
+                 length=200, variable=self.gain_var, bg="#0a0c12", fg="#cfd6e4",
+                 troughcolor="#1d2230", highlightthickness=0).grid(
+            row=0, column=3, padx=4)
+
+        # Mode radio.
+        self.mode_var = tk.StringVar(value="voluntary")
+        modes = tk.Frame(frame, bg="#0a0c12")
+        modes.grid(row=0, column=4, padx=10, sticky="w")
+        tk.Radiobutton(modes, text="Voluntary flex → paddle",
+                       variable=self.mode_var, value="voluntary",
+                       fg="#cfd6e4", bg="#0a0c12", selectcolor="#1d2230",
+                       activebackground="#0a0c12", activeforeground="#cfd6e4",
+                       command=self._on_mode).pack(anchor="w")
+        tk.Radiobutton(modes, text="Subconscious / ideomotor (adaptive)",
+                       variable=self.mode_var, value="ideomotor",
+                       fg="#ffd479", bg="#0a0c12", selectcolor="#1d2230",
+                       activebackground="#0a0c12", activeforeground="#ffd479",
+                       command=self._on_mode).pack(anchor="w")
+
+    def _build_pong_panel(self):
+        tk = self.tk
+        frame = tk.Frame(self.root, bg="#0a0c12")
+        frame.pack(fill="x", padx=6, pady=(2, 2))
+        tk.Label(frame, text="Pong  (your envelope drives the left paddle)",
+                 fg="#9aa6bd", bg="#0a0c12", anchor="w").pack(fill="x")
+        self.pong_canvas = tk.Canvas(frame, width=self.PONG_W, height=self.PONG_H,
+                                     bg="#05070d", highlightthickness=1,
+                                     highlightbackground="#1d2230")
+        self.pong_canvas.pack()
+
+    def _build_status_bar(self):
+        tk = self.tk
+        self.status_var = tk.StringVar(value="Ready. Simulation mode — press Connect, then Start.")
+        bar = tk.Label(self.root, textvariable=self.status_var, anchor="w",
+                       fg="#9aa6bd", bg="#11141d")
+        bar.pack(fill="x", side="bottom", ipady=3)
+
+    # -- control callbacks -------------------------------------------------- #
+    def _refresh_ports(self):
+        ports = []
+        try:
+            from serial.tools import list_ports
+            ports = [p.device for p in list_ports.comports()]
+        except Exception:  # noqa: BLE001
+            ports = []
+        self.port_combo["values"] = ports
+        if ports and not self.port_var.get():
+            self.port_var.set(ports[0])
+
+    def _on_sim_toggle(self):
+        # If simulation is on, the port dropdown is irrelevant.
+        state = "disabled" if self.sim_var.get() else "readonly"
+        self.port_combo.configure(state=state)
+
+    def _on_threshold(self, _evt=None):
+        self.proc.cfg.threshold_frac = float(self.threshold_var.get())
+
+    def _on_mode(self):
+        if self.mode_var.get() == "ideomotor":
+            # Subconscious mode: lower, more sensitive threshold + higher gain
+            # so sub-threshold micro-EMG can drive the paddle (adaptive feel).
+            self.threshold_var.set(0.07)
+            self.gain_var.set(min(4.0, max(self.gain_var.get(), 2.0)))
+        else:
+            self.threshold_var.set(0.18)
+            self.gain_var.set(1.0)
+        self._on_threshold()
+
+    def on_connect(self):
+        if self.connected:
+            self.on_disconnect()
+            return
+        # Drain any stale samples.
+        self._drain_queue()
+        if self.sim_var.get():
+            self.reader = SimReader(self.sample_q, rate_hz=500.0, seed=0)
+            self.reader.start()
+            self.connected = True
+            self._set_status("Simulation connected — press Start.")
+        else:
+            port = self.port_var.get().strip()
+            if not port:
+                self._set_status("No serial port selected. Pick one or check Simulation.")
+                return
+            try:
+                baud = int(self.baud_var.get())
+            except ValueError:
+                baud = 115200
+            self.reader = SerialReader(port, baud, self.sample_q,
+                                       status_cb=self._set_status_threadsafe)
+            self.reader.start()
+            self.connected = True
+            self._set_status(f"Opening {port} @ {baud} …")
+        self.connect_btn.configure(text="Disconnect")
+        self.start_btn.configure(state="normal")
+
+    def on_disconnect(self):
+        self.running = False
+        if self.reader:
+            self.reader.stop()
+            self.reader = None
+        self.connected = False
+        self.connect_btn.configure(text="Connect")
+        self.start_btn.configure(text="Start", state="disabled")
+        self._set_status("Disconnected.")
+
+    def on_start(self):
+        if not self.connected:
+            return
+        self.running = not self.running
+        self.start_btn.configure(text="Stop" if self.running else "Start")
+        self._set_status("Running — flex to move the paddle."
+                         if self.running else "Paused.")
+
+    # -- threadsafe status -------------------------------------------------- #
+    def _set_status(self, msg: str):
+        self.status_var.set(msg)
+
+    def _set_status_threadsafe(self, msg: str):
+        # Called from the serial thread; marshal onto the tk main loop.
+        try:
+            self.root.after(0, lambda: self.status_var.set(msg))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _drain_queue(self):
+        try:
+            while True:
+                self.sample_q.get_nowait()
+        except queue.Empty:
+            pass
+
+    # -- the data pump (tk main loop, never blocks) ------------------------- #
+    def _schedule_poll(self):
+        self._poll_job = self.root.after(15, self._poll_queue)
+
+    def _poll_queue(self):
+        # Pull whatever samples arrived, feed the envelope, step Pong per
+        # `decimate` samples -- the same cadence emg_pong.py uses.
+        decimate = max(1, self.proc.cfg.decimate)
+        gain = float(self.gain_var.get())
+        processed = 0
+        try:
+            for _ in range(4000):  # cap work per tick so the UI stays smooth
+                sample = self.sample_q.get_nowait()
+                if sample == SENTINEL_LEADS_OFF:
+                    self.leads_off = True
+                    continue
+                self.leads_off = False
+                self.last_raw = sample
+                # Apply gain about the learned baseline before the envelope.
+                base = getattr(self.proc, "_baseline", ADC_MAX * 0.5)
+                amplified = base + (sample - base) * gain
+                amplified = max(0.0, min(ADC_MAX, amplified))
+                self.proc.feed(amplified)
+                self.last_envelope = self.proc.envelope
+                # Append to scrolling traces.
+                self.raw_trace.append(sample)
+                self.env_trace.append(self.proc.envelope)
+                if len(self.raw_trace) > self.TRACE_LEN:
+                    self.raw_trace = self.raw_trace[-self.TRACE_LEN:]
+                    self.env_trace = self.env_trace[-self.TRACE_LEN:]
+                processed += 1
+                if self.running and processed % decimate == 0:
+                    self._step_pong()
+        except queue.Empty:
+            pass
+        self._schedule_poll()
+
+    def _step_pong(self):
+        action = self.proc.command(self.env.state.paddle_y)
+        state, event = self.env.step(action)
+        if event == "hit":
+            self.hits += 1
+        elif event == "miss":
+            self.misses += 1
+        # Friendly auto opponent: eases toward the ball, deliberately imperfect
+        # and capped in speed so rallies last.
+        target = state.ball_y
+        diff = target - self.ai_paddle_y
+        step = max(-0.018, min(0.018, diff * 0.10))
+        self.ai_paddle_y = max(PADDLE_H / 2, min(1 - PADDLE_H / 2,
+                                                 self.ai_paddle_y + step))
+
+    # -- rendering (separate, slower cadence) ------------------------------- #
+    def _schedule_draw(self):
+        self._draw_job = self.root.after(33, self._draw)  # ~30 fps
+
+    def _draw(self):
+        self._draw_signal()
+        self._draw_pong()
+        self._draw_status()
+        self._schedule_draw()
+
+    def _draw_signal(self):
+        c = self.signal_canvas
+        c.delete("all")
+        w, h = self.SIGNAL_W, self.SIGNAL_H
+        # Threshold line (envelope is 0..ADC_MAX; map to bottom..top).
+        thr_frac = float(self.threshold_var.get())
+        thr_y = h - thr_frac * h
+        c.create_line(0, thr_y, w, thr_y, fill="#e2554b", dash=(4, 3))
+        c.create_text(46, max(8, thr_y - 8), text=f"thr {thr_frac:.2f}",
+                      fill="#e2554b", anchor="w", font=("Consolas", 8))
+        # Raw trace (centered, scaled): map 0..ADC_MAX to full height.
+        if len(self.raw_trace) > 1:
+            pts = []
+            n = len(self.raw_trace)
+            x0 = w - n
+            for i, v in enumerate(self.raw_trace):
+                x = x0 + i
+                y = h - (v / ADC_MAX) * h
+                pts.extend((x, y))
+            c.create_line(*pts, fill="#3a6ea5", width=1)
+        # Envelope trace (fraction of full scale).
+        if len(self.env_trace) > 1:
+            pts = []
+            n = len(self.env_trace)
+            x0 = w - n
+            for i, v in enumerate(self.env_trace):
+                x = x0 + i
+                frac = min(1.0, v / ADC_MAX)
+                y = h - frac * h
+                pts.extend((x, y))
+            c.create_line(*pts, fill="#5fe08c", width=2)
+        # Leads-off warning.
+        if self.leads_off:
+            c.create_rectangle(0, 0, w, h, outline="#e2554b", width=3)
+            c.create_text(w // 2, h // 2, text="⚠ electrode loose",
+                          fill="#ffae42", font=("Consolas", 16, "bold"))
+        # Live legend.
+        flex = "FLEX" if self.proc.flexing else "rest"
+        c.create_text(6, 10, text=f"raw  env={self.proc.envelope_frac:4.2f}  {flex}",
+                      fill="#9aa6bd", anchor="w", font=("Consolas", 9))
+
+    def _draw_pong(self):
+        c = self.pong_canvas
+        c.delete("all")
+        w, h = self.PONG_W, self.PONG_H
+        s = self.env.state
+        # Center net.
+        for y in range(0, h, 18):
+            c.create_line(w // 2, y, w // 2, y + 9, fill="#1d2230")
+        # Player paddle (left), colored by flex state.
+        half = PADDLE_H / 2
+        px = int(0.02 * w)
+        py_top = (s.paddle_y - half) / HEIGHT * h
+        py_bot = (s.paddle_y + half) / HEIGHT * h
+        color = "#5fe08c" if self.proc.flexing else "#7a8aa8"
+        c.create_rectangle(px, py_top, px + 12, py_bot, fill=color, outline="")
+        # AI opponent paddle (right).
+        ai_top = (self.ai_paddle_y - half) / HEIGHT * h
+        ai_bot = (self.ai_paddle_y + half) / HEIGHT * h
+        c.create_rectangle(w - px - 12, ai_top, w - px, ai_bot,
+                           fill="#a86f7a", outline="")
+        # Ball.
+        bx = s.ball_x / WIDTH * w
+        by = s.ball_y / HEIGHT * h
+        c.create_oval(bx - 6, by - 6, bx + 6, by + 6, fill="#f0f0f0", outline="")
+        # Score.
+        c.create_text(w // 2, 16, text=f"{self.hits}   :   {self.misses}",
+                      fill="#cfd6e4", font=("Consolas", 14, "bold"))
+
+    def _draw_status(self):
+        if self.connected:
+            conn = "SIM" if isinstance(self.reader, SimReader) else "SERIAL"
+            conn += " connected"
+        else:
+            conn = "disconnected"
+        run = "running" if self.running else "paused"
+        loose = "  ⚠ electrode loose" if self.leads_off else ""
+        self.status_var.set(
+            f"env={self.proc.envelope_frac:4.2f} ({self.last_envelope:5.1f})  "
+            f"hits={self.hits}  misses={self.misses}  "
+            f"[{conn}, {run}]  mode={self.mode_var.get()}{loose}"
+        )
+
+    # -- shutdown ----------------------------------------------------------- #
+    def on_close(self):
+        self.running = False
+        if self.reader:
+            self.reader.stop()
+            self.reader = None
+        for job in (self._poll_job, self._draw_job):
+            if job:
+                try:
+                    self.root.after_cancel(job)
+                except Exception:  # noqa: BLE001
+                    pass
+        try:
+            self.root.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+# --------------------------------------------------------------------------- #
+# Self-test: build the window, run sim for ~2s so the envelope/threshold/Pong
+# all update, confirm data flowed, then exit cleanly with 0. Proves the pipeline
+# works with no Arduino and without hanging.
+# --------------------------------------------------------------------------- #
+def run_selftest(seconds: float = 2.0) -> int:
+    import tkinter as tk
+    root = tk.Tk()
+    app = EMGGuiApp(root, selftest=True)
+    # Force sim, connect, start -- exactly what a user would click.
+    app.sim_var.set(True)
+    app._on_sim_toggle()
+    app.on_connect()
+    app.on_start()
+
+    result = {"ok": False, "reason": "no samples"}
+
+    def finish():
+        # Validate the pipeline actually moved data.
+        n_raw = len(app.raw_trace)
+        ticks = app.hits + app.misses
+        env_seen = app.last_envelope
+        if n_raw > 0 and ticks >= 0:
+            result["ok"] = True
+            result["reason"] = (
+                f"raw_samples={n_raw} envelope={env_seen:.1f} "
+                f"pong_ticks={ticks} hits={app.hits} misses={app.misses} "
+                f"running={app.running} connected={app.connected}"
+            )
+        else:
+            result["reason"] = f"raw_samples={n_raw} ticks={ticks}"
+        app.on_close()
+
+    root.after(int(seconds * 1000), finish)
+    # Hard safety timeout so it can NEVER hang the harness.
+    root.after(int((seconds + 4) * 1000), lambda: (app.on_close()))
+    try:
+        root.mainloop()
+    except tk.TclError:
+        pass
+
+    if result["ok"]:
+        print(f"SELFTEST PASS: {result['reason']}")
+        return 0
+    print(f"SELFTEST FAIL: {result['reason']}")
+    return 1
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="emg_gui.py",
+        description="AD8232 EMG experiment GUI (live signal + Pong). "
+                    "Runs in Simulation with no hardware.",
+    )
+    parser.add_argument("--selftest", action="store_true",
+                        help="Build window, pump ~2s of simulated EMG, exit 0.")
+    parser.add_argument("--selftest-seconds", type=float, default=2.0,
+                        help="How long the selftest pumps sim data.")
+    args = parser.parse_args(argv)
+
+    # Env-var alternative trigger for the selftest (per task spec).
+    if args.selftest or os.environ.get("EMG_GUI_SELFTEST") == "1":
+        secs = args.selftest_seconds
+        if os.environ.get("EMG_GUI_SELFTEST_SECONDS"):
+            try:
+                secs = float(os.environ["EMG_GUI_SELFTEST_SECONDS"])
+            except ValueError:
+                pass
+        return run_selftest(secs)
+
+    import tkinter as tk
+    root = tk.Tk()
+    EMGGuiApp(root)
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1020">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Muscle Pong</title>
+<style>
+  :root{
+    --bg:#0b1020; --fg:#e8f0ff; --accent:#39d0ff; --accent2:#ff5d9e;
+    --panel:#141b33; --ok:#39ffa0; --warn:#ffcf5d;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{margin:0; padding:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    overscroll-behavior:none; touch-action:none; user-select:none; -webkit-user-select:none;}
+  #app{display:flex; flex-direction:column; height:100%; width:100%;
+    padding-top:env(safe-area-inset-top); padding-bottom:env(safe-area-inset-bottom);}
+  header{display:flex; align-items:center; justify-content:space-between;
+    padding:8px 12px; gap:8px;}
+  header .title{font-weight:800; letter-spacing:.5px; font-size:18px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; background-clip:text; color:transparent;}
+  header .status{font-size:11px; opacity:.8; text-align:right; line-height:1.3;}
+  #wrap{flex:1; position:relative; min-height:0;}
+  canvas{display:block; width:100%; height:100%; touch-action:none;
+    background:radial-gradient(120% 80% at 50% 0%, #16204a 0%, #0b1020 70%);}
+  .controls{display:flex; gap:8px; padding:10px 12px; flex-wrap:wrap; align-items:center;}
+  .seg{display:flex; background:var(--panel); border-radius:12px; overflow:hidden; flex:1; min-width:0;}
+  .seg button{flex:1; border:0; background:transparent; color:var(--fg); font-size:14px;
+    font-weight:700; padding:14px 6px; min-height:48px;}
+  .seg button.on{background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#06101f;}
+  .btn{border:0; border-radius:12px; background:var(--panel); color:var(--fg);
+    font-size:15px; font-weight:700; padding:14px 16px; min-height:48px;}
+  .btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent2)); color:#06101f;}
+  .btn.wide{flex:1;}
+  .row{display:flex; gap:8px; align-items:center;}
+  .toggle{display:flex; align-items:center; gap:8px; background:var(--panel);
+    border-radius:12px; padding:10px 12px; font-size:13px; font-weight:700; min-height:48px;}
+  .toggle input{width:24px; height:24px; accent-color:var(--accent);}
+  .slider{display:flex; flex-direction:column; gap:4px; background:var(--panel);
+    border-radius:12px; padding:8px 12px; flex:1; min-width:120px;}
+  .slider label{font-size:11px; opacity:.8; display:flex; justify-content:space-between;}
+  input[type=range]{width:100%; accent-color:var(--accent); height:28px;}
+  .pill{font-size:11px; padding:3px 8px; border-radius:20px; background:#0003; border:1px solid #fff2;}
+  .pill.ok{color:var(--ok); border-color:var(--ok);}
+  .pill.warn{color:var(--warn); border-color:var(--warn);}
+  .pill.off{opacity:.5;}
+  #overlay{position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    background:#0b1020cc; backdrop-filter:blur(4px); text-align:center; padding:24px;}
+  #overlay .card{max-width:380px;}
+  #overlay h1{font-size:28px; margin:0 0 6px;
+    background:linear-gradient(90deg,var(--accent),var(--accent2));
+    -webkit-background-clip:text; background-clip:text; color:transparent;}
+  #overlay p{opacity:.85; font-size:14px; line-height:1.5; margin:6px 0;}
+  #overlay .big{font-size:64px; margin:10px 0;}
+  .hidden{display:none !important;}
+  .meter{height:6px; border-radius:6px; background:#fff2; overflow:hidden; margin-top:4px;}
+  .meter > i{display:block; height:100%; width:0%;
+    background:linear-gradient(90deg,var(--ok),var(--accent)); transition:width .05s linear;}
+  footer{font-size:10px; opacity:.45; text-align:center; padding:2px 0 6px;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="title">MUSCLE&nbsp;PONG</div>
+    <div class="status">
+      <span id="modePill" class="pill">touch</span>
+      <span id="livePill" class="pill off">live</span><br>
+      <span id="scoreTxt">0 : 0</span>
+    </div>
+  </header>
+
+  <div id="wrap">
+    <canvas id="game"></canvas>
+    <div id="overlay">
+      <div class="card">
+        <h1>MUSCLE PONG</h1>
+        <p>Move the paddle with <b>touch</b>, <b>tilt</b>, or a <b>live muscle (EMG)</b> signal.</p>
+        <p>First to <b>7</b> wins. Tap to serve.</p>
+        <button id="startBtn" class="btn primary" style="margin-top:14px; font-size:18px; padding:16px 28px;">TAP TO PLAY</button>
+        <p style="margin-top:14px; font-size:12px; opacity:.6">Eyes-closed mode? Turn on audio cues below and play by ear.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="seg" id="modeSeg">
+      <button data-mode="touch" class="on">Touch</button>
+      <button data-mode="tilt">Tilt</button>
+      <button data-mode="live">Live EMG</button>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="toggle"><input type="checkbox" id="soundChk" checked><span>Sound</span></div>
+    <div class="toggle"><input type="checkbox" id="cuesChk"><span>Eyes-closed cues</span></div>
+    <button id="serveBtn" class="btn">Serve</button>
+  </div>
+
+  <div class="controls">
+    <div class="slider">
+      <label>AI difficulty <span id="aiVal">0.55</span></label>
+      <input type="range" id="aiRange" min="0" max="1" step="0.01" value="0.55">
+    </div>
+    <div class="slider">
+      <label>EMG / tilt gain <span id="gainVal">1.0</span></label>
+      <input type="range" id="gainRange" min="0.3" max="3" step="0.1" value="1.0">
+    </div>
+  </div>
+
+  <div class="controls" id="liveRow">
+    <div class="slider" style="flex:1">
+      <label>Live muscle activation <span id="emgVal">--</span></label>
+      <div class="meter"><i id="emgMeter"></i></div>
+    </div>
+    <button id="liveBtn" class="btn">Connect /emg</button>
+  </div>
+
+  <footer>Standalone sim works on the phone. Live EMG needs the host bridge running (the phone can't read USB itself).</footer>
+</div>
+
+<script>
+"use strict";
+(function(){
+  // ---------- elements ----------
+  var canvas = document.getElementById("game");
+  var ctx = canvas.getContext("2d");
+  var overlay = document.getElementById("overlay");
+  var startBtn = document.getElementById("startBtn");
+  var serveBtn = document.getElementById("serveBtn");
+  var liveBtn = document.getElementById("liveBtn");
+  var soundChk = document.getElementById("soundChk");
+  var cuesChk = document.getElementById("cuesChk");
+  var aiRange = document.getElementById("aiRange");
+  var gainRange = document.getElementById("gainRange");
+  var aiVal = document.getElementById("aiVal");
+  var gainVal = document.getElementById("gainVal");
+  var emgVal = document.getElementById("emgVal");
+  var emgMeter = document.getElementById("emgMeter");
+  var modeSeg = document.getElementById("modeSeg");
+  var modePill = document.getElementById("modePill");
+  var livePill = document.getElementById("livePill");
+  var scoreTxt = document.getElementById("scoreTxt");
+
+  // ---------- state ----------
+  var W = 0, H = 0, DPR = 1;
+  var state = {
+    mode: "touch",            // touch | tilt | live
+    running: false,
+    serving: true,
+    sound: true,
+    cues: false,
+    aiSkill: 0.55,
+    gain: 1.0,
+    scoreL: 0, scoreR: 0,
+    winScore: 7,
+  };
+
+  // paddle target 0..1 (vertical center fraction); player is LEFT paddle.
+  var playerTarget = 0.5;
+  var tiltZero = null;        // calibrated neutral beta
+  var emg = { connected:false, value:0, source:"", es:null };
+
+  // game objects in normalized-ish pixel space (sized in resize)
+  var P = {
+    padH: 110, padW: 16, ballR: 9,
+    left:  {x:0, y:0, vy:0},
+    right: {x:0, y:0, vy:0},
+    ball:  {x:0, y:0, vx:0, vy:0, speed:0},
+  };
+
+  // ---------- audio ----------
+  var AC = null, master = null;
+  function audio(){
+    if(AC) return AC;
+    try{
+      AC = new (window.AudioContext||window.webkitAudioContext)();
+      master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+    }catch(e){ AC=null; }
+    return AC;
+  }
+  function beep(freq, dur, type, pan, vol){
+    if(!state.sound || !audio()) return;
+    if(AC.state === "suspended") AC.resume();
+    var t = AC.currentTime;
+    var osc = AC.createOscillator();
+    var g = AC.createGain();
+    osc.type = type||"sine"; osc.frequency.value = freq;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(vol==null?0.5:vol, t+0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+(dur||0.08));
+    var node = osc;
+    if(pan!=null && AC.createStereoPanner){
+      var pn = AC.createStereoPanner(); pn.pan.value = Math.max(-1,Math.min(1,pan));
+      osc.connect(g); g.connect(pn); pn.connect(master);
+    } else {
+      osc.connect(g); g.connect(master);
+    }
+    osc.start(t); osc.stop(t+(dur||0.08)+0.02);
+  }
+  function sHit(pan){ beep(440, 0.06, "square", pan, 0.4); }
+  function sWall(pan){ beep(220, 0.05, "triangle", pan, 0.3); }
+  function sScoreUp(){ beep(880,0.12,"sine",0,0.5); setTimeout(function(){beep(1320,0.14,"sine",0,0.5);},90); }
+  function sScoreDown(){ beep(330,0.16,"sawtooth",0,0.4); }
+
+  // eyes-closed continuous cue: pitch=ball height, pan=side, rate~proximity
+  var cueOsc=null, cueGain=null, cuePan=null, lastCueBeat=0;
+  function startCueTone(){
+    if(!audio()) return;
+    if(AC.state==="suspended") AC.resume();
+    if(cueOsc) return;
+    cueOsc = AC.createOscillator(); cueGain = AC.createGain();
+    cueOsc.type="sine"; cueGain.gain.value=0;
+    if(AC.createStereoPanner){ cuePan=AC.createStereoPanner(); cueOsc.connect(cueGain); cueGain.connect(cuePan); cuePan.connect(master);}
+    else { cueOsc.connect(cueGain); cueGain.connect(master);}
+    cueOsc.start();
+  }
+  function stopCueTone(){ if(cueOsc){ try{cueOsc.stop();}catch(e){} cueOsc=null; cueGain=null; cuePan=null; } }
+  function updateCue(now){
+    if(!state.cues || !state.running){ if(cueGain) cueGain.gain.value=0; return; }
+    if(!cueOsc) startCueTone();
+    if(!cueOsc) return;
+    // ball height -> pitch (top=high). Approaching player (left) -> faster beats.
+    var hy = 1 - (P.ball.y / H);                  // 0 bottom .. 1 top
+    var freq = 300 + hy*900;
+    cueOsc.frequency.value = freq;
+    if(cuePan){ var pan = (P.ball.x/W)*2 - 1; cuePan.pan.value = Math.max(-1,Math.min(1,pan)); }
+    // distance of ball from player's left wall -> beat rate
+    var dist = P.ball.x / W;                       // 0 at player .. 1 far
+    var movingToPlayer = P.ball.vx < 0;
+    var rate = movingToPlayer ? (3 + (1-dist)*12) : 2; // beats/sec
+    var period = 1000/rate;
+    if(now - lastCueBeat > period){
+      lastCueBeat = now;
+      cueGain.gain.cancelScheduledValues(AC.currentTime);
+      cueGain.gain.setValueAtTime(0.0001, AC.currentTime);
+      cueGain.gain.exponentialRampToValueAtTime(0.35, AC.currentTime+0.01);
+      cueGain.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime+0.09);
+    }
+  }
+
+  // ---------- sizing ----------
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio||1, 2.5);
+    var r = canvas.getBoundingClientRect();
+    W = Math.max(200, r.width); H = Math.max(200, r.height);
+    canvas.width = Math.round(W*DPR); canvas.height = Math.round(H*DPR);
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    P.padH = Math.max(70, H*0.22);
+    P.left.x  = Math.max(16, W*0.04);
+    P.right.x = W - Math.max(16, W*0.04) - P.padW;
+    if(P.ball.x===0){ centerBall(0); }
+  }
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", function(){ setTimeout(resize,200); });
+
+  // ---------- game logic ----------
+  function centerBall(dir){
+    P.ball.x = W/2; P.ball.y = H/2;
+    P.ball.speed = Math.max(4, W*0.006);
+    var ang = (Math.random()*0.6 - 0.3);          // small vertical angle
+    var d = dir || (Math.random()<0.5?-1:1);
+    P.ball.vx = d * P.ball.speed * Math.cos(ang);
+    P.ball.vy = P.ball.speed * Math.sin(ang);
+    state.serving = true;
+  }
+  function serve(){
+    if(!state.running){ start(); return; }
+    state.serving = false;
+  }
+  function start(){
+    audio(); if(AC && AC.state==="suspended") AC.resume();
+    state.running = true; overlay.classList.add("hidden");
+    state.scoreL=0; state.scoreR=0; updateScore();
+    centerBall(0);
+  }
+  function gameOver(winner){
+    state.running = false;
+    overlay.classList.remove("hidden");
+    overlay.querySelector(".card").innerHTML =
+      '<h1>'+(winner==="L"?"YOU WIN":"AI WINS")+'</h1>'+
+      '<div class="big">'+state.scoreL+' : '+state.scoreR+'</div>'+
+      '<button id="againBtn" class="btn primary" style="font-size:18px;padding:16px 28px;">PLAY AGAIN</button>';
+    document.getElementById("againBtn").addEventListener("click", start);
+    if(winner==="L") sScoreUp(); else sScoreDown();
+  }
+  function updateScore(){ scoreTxt.textContent = state.scoreL+" : "+state.scoreR; }
+
+  function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+
+  function step(dt, now){
+    // player paddle target -> position (left paddle center)
+    var targetY = clamp(playerTarget, 0, 1) * (H - P.padH) + P.padH/2;
+    // smooth follow
+    P.left.y += (targetY - P.left.y) * Math.min(1, dt*16);
+    P.left.y = clamp(P.left.y, P.padH/2, H-P.padH/2);
+
+    // AI right paddle: tracks ball with reaction lag + error from skill
+    var skill = state.aiSkill;
+    var aiTarget = P.ball.y + (Math.random()-0.5)*(1-skill)*P.padH*1.5;
+    var maxSpeed = (0.25 + skill*0.9) * H * dt * 2.0;
+    var dy = clamp(aiTarget - P.right.y, -maxSpeed, maxSpeed);
+    // only chase aggressively when ball heads toward AI
+    if(P.ball.vx <= 0) dy *= (0.3 + skill*0.4);
+    P.right.y = clamp(P.right.y + dy, P.padH/2, H-P.padH/2);
+
+    if(state.serving) return;
+
+    // move ball
+    P.ball.x += P.ball.vx * dt * 60;
+    P.ball.y += P.ball.vy * dt * 60;
+
+    // top / bottom walls
+    if(P.ball.y < P.ballR){ P.ball.y = P.ballR; P.ball.vy = -P.ball.vy; sWall((P.ball.x/W)*2-1); }
+    if(P.ball.y > H-P.ballR){ P.ball.y = H-P.ballR; P.ball.vy = -P.ball.vy; sWall((P.ball.x/W)*2-1); }
+
+    // left paddle collision
+    var lpx = P.left.x + P.padW;
+    if(P.ball.vx < 0 && P.ball.x - P.ballR <= lpx && P.ball.x > P.left.x){
+      if(Math.abs(P.ball.y - P.left.y) <= P.padH/2 + P.ballR){
+        bounce(P.left, +1);
+      }
+    }
+    // right paddle collision
+    if(P.ball.vx > 0 && P.ball.x + P.ballR >= P.right.x && P.ball.x < P.right.x+P.padW){
+      if(Math.abs(P.ball.y - P.right.y) <= P.padH/2 + P.ballR){
+        bounce(P.right, -1);
+      }
+    }
+    // scoring
+    if(P.ball.x < -P.ballR*4){ state.scoreR++; updateScore(); afterPoint("R"); }
+    else if(P.ball.x > W+P.ballR*4){ state.scoreL++; updateScore(); afterPoint("L"); }
+  }
+
+  function bounce(pad, dir){
+    var rel = (P.ball.y - pad.y) / (P.padH/2);    // -1..1
+    rel = clamp(rel, -1, 1);
+    P.ball.speed = Math.min(P.ball.speed*1.05, W*0.018);
+    var ang = rel * 1.05;                          // up to ~60deg
+    P.ball.vx = dir * P.ball.speed * Math.cos(ang);
+    P.ball.vy = P.ball.speed * Math.sin(ang);
+    P.ball.x += dir * (P.ballR+2);
+    sHit((P.ball.x/W)*2-1);
+  }
+  function afterPoint(scorer){
+    if(state.scoreL>=state.winScore){ gameOver("L"); return; }
+    if(state.scoreR>=state.winScore){ gameOver("R"); return; }
+    if(scorer==="L") sScoreUp(); else sScoreDown();
+    centerBall(scorer==="L" ? -1 : 1);
+  }
+
+  // ---------- render ----------
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    // center dashed line
+    ctx.strokeStyle="#ffffff22"; ctx.lineWidth=2; ctx.setLineDash([8,12]);
+    ctx.beginPath(); ctx.moveTo(W/2,0); ctx.lineTo(W/2,H); ctx.stroke();
+    ctx.setLineDash([]);
+    // paddles
+    drawPad(P.left.x, P.left.y, "#39d0ff");
+    drawPad(P.right.x, P.right.y, "#ff5d9e");
+    // ball
+    ctx.fillStyle="#e8f0ff";
+    ctx.shadowColor="#39d0ff"; ctx.shadowBlur=12;
+    ctx.beginPath(); ctx.arc(P.ball.x, P.ball.y, P.ballR, 0, 6.2832); ctx.fill();
+    ctx.shadowBlur=0;
+    // big scores faint
+    ctx.fillStyle="#ffffff12"; ctx.font="bold "+Math.round(H*0.28)+"px sans-serif";
+    ctx.textAlign="center"; ctx.textBaseline="middle";
+    ctx.fillText(state.scoreL, W*0.27, H*0.5);
+    ctx.fillText(state.scoreR, W*0.73, H*0.5);
+  }
+  function drawPad(x, cy, color){
+    var y = cy - P.padH/2;
+    ctx.fillStyle=color; ctx.shadowColor=color; ctx.shadowBlur=14;
+    roundRect(x, y, P.padW, P.padH, 8); ctx.fill();
+    ctx.shadowBlur=0;
+  }
+  function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+
+  // ---------- loop ----------
+  var last = 0;
+  function frame(ts){
+    var now = ts;
+    var dt = last ? Math.min(0.05, (ts-last)/1000) : 0.016;
+    last = ts;
+    if(state.running) step(dt, now);
+    updateCue(now);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ---------- input: touch / mouse drag ----------
+  function pointerY(e){
+    var r = canvas.getBoundingClientRect();
+    var y = (e.touches ? e.touches[0].clientY : e.clientY) - r.top;
+    return clamp(y / r.height, 0, 1);
+  }
+  function onPointer(e){
+    if(state.mode!=="touch") return;
+    e.preventDefault();
+    playerTarget = pointerY(e);
+    if(state.serving && state.running) serve();
+  }
+  canvas.addEventListener("touchstart", onPointer, {passive:false});
+  canvas.addEventListener("touchmove", onPointer, {passive:false});
+  canvas.addEventListener("mousedown", function(e){ canvas.__drag=true; onPointer(e); });
+  canvas.addEventListener("mousemove", function(e){ if(canvas.__drag) onPointer(e); });
+  window.addEventListener("mouseup", function(){ canvas.__drag=false; });
+  canvas.addEventListener("click", function(){ if(state.serving && state.running) serve(); });
+
+  // ---------- input: tilt ----------
+  function onTilt(e){
+    if(state.mode!=="tilt") return;
+    var beta = e.beta;            // front-back tilt -90..90
+    if(beta==null) return;
+    if(tiltZero==null) tiltZero = beta;
+    var d = (beta - tiltZero) * state.gain;   // degrees from neutral
+    // map +-30deg -> full travel
+    playerTarget = clamp(0.5 + d/60, 0, 1);
+  }
+  function enableTilt(){
+    tiltZero = null;
+    if(typeof DeviceOrientationEvent!=="undefined" &&
+       typeof DeviceOrientationEvent.requestPermission==="function"){
+      DeviceOrientationEvent.requestPermission().then(function(p){
+        if(p==="granted") window.addEventListener("deviceorientation", onTilt);
+      }).catch(function(){});
+    } else {
+      window.addEventListener("deviceorientation", onTilt);
+    }
+  }
+
+  // ---------- input: live EMG over SSE ----------
+  function connectEMG(){
+    if(emg.es){ emg.es.close(); emg.es=null; }
+    try{
+      emg.es = new EventSource("/emg");
+    }catch(err){ emgVal.textContent="no /emg"; return; }
+    livePill.textContent="connecting"; livePill.className="pill warn";
+    emg.es.addEventListener("hello", function(ev){
+      try{ var d=JSON.parse(ev.data); emg.source=d.source||""; }catch(e){}
+    });
+    emg.es.onopen = function(){ emg.connected=true; livePill.textContent="live"; livePill.className="pill ok"; liveBtn.textContent="Disconnect"; };
+    emg.es.onmessage = function(ev){
+      var d; try{ d=JSON.parse(ev.data); }catch(e){ return; }
+      if(d.a0==null) return;
+      // channel 0 drives the player paddle
+      var a = clamp(d.a0 * state.gain, 0, 1);
+      emg.value = a;
+      emgVal.textContent = a.toFixed(2) + (d.source?(" ("+d.source+")"):"");
+      emgMeter.style.width = (a*100).toFixed(0)+"%";
+      if(state.mode==="live"){
+        // map activation 0..1 -> paddle bottom..top (more flex = higher)
+        playerTarget = clamp(1 - a, 0, 1);
+        if(state.serving && state.running && a>0.15) serve();
+      }
+    };
+    emg.es.onerror = function(){
+      emg.connected=false; livePill.textContent="no bridge"; livePill.className="pill warn";
+      liveBtn.textContent="Connect /emg";
+    };
+  }
+  function disconnectEMG(){
+    if(emg.es){ emg.es.close(); emg.es=null; }
+    emg.connected=false; livePill.textContent="live"; livePill.className="pill off";
+    liveBtn.textContent="Connect /emg"; emgVal.textContent="--"; emgMeter.style.width="0%";
+  }
+
+  // ---------- UI wiring ----------
+  function setMode(m){
+    state.mode = m;
+    modePill.textContent = m;
+    [].forEach.call(modeSeg.children, function(b){ b.classList.toggle("on", b.dataset.mode===m); });
+    if(m==="tilt") enableTilt();
+    if(m==="live" && !emg.connected) connectEMG();
+  }
+  modeSeg.addEventListener("click", function(e){
+    var b = e.target.closest("button"); if(!b) return;
+    audio(); if(AC && AC.state==="suspended") AC.resume();
+    setMode(b.dataset.mode);
+  });
+  startBtn.addEventListener("click", start);
+  serveBtn.addEventListener("click", function(){ if(!state.running) start(); else serve(); });
+  liveBtn.addEventListener("click", function(){ if(emg.connected) disconnectEMG(); else connectEMG(); });
+  soundChk.addEventListener("change", function(){ state.sound=soundChk.checked; if(state.sound){audio(); if(AC&&AC.state==="suspended")AC.resume();} });
+  cuesChk.addEventListener("change", function(){ state.cues=cuesChk.checked; if(state.cues){audio(); if(AC&&AC.state==="suspended")AC.resume();} else stopCueTone(); });
+  aiRange.addEventListener("input", function(){ state.aiSkill=parseFloat(aiRange.value); aiVal.textContent=state.aiSkill.toFixed(2); });
+  gainRange.addEventListener("input", function(){ state.gain=parseFloat(gainRange.value); gainVal.textContent=state.gain.toFixed(1); });
+
+  // ---------- PWA: service worker ----------
+  if("serviceWorker" in navigator){
+    window.addEventListener("load", function(){
+      navigator.serviceWorker.register("sw.js").catch(function(){});
+    });
+  }
+
+  // init
+  resize();
+  P.left.y = H/2; P.right.y = H/2;
+  centerBall(0);
+})();
+</script>
+</body>
+</html>

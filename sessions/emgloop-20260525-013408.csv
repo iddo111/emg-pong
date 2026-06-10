@@ -1,0 +1,69 @@
+schema_version,session_id,row_type,cycle,phase,wall_time_iso,elapsed_s,signal,duration_s,n_samples,n_leads_off,raw_mean,raw_rms,raw_min,raw_max,env_mean,env_max,env_std,env_frac,flex_fraction,note
+1,emgloop-20260525-013408,session_start,0,,2026-05-25T01:34:08.489,0.016,EMG,,,,,,,,,,,,,cycles=2 read_s=3.0 stim_s=2.0 source=sim SAFETY=stim-is-cue+log-only-no-output-to-body
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:08.489,0.016,EMG,,,,,,,,,,,0.0130,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:08.600,0.125,EMG,,,,,,,,,,,0.1953,,FLEX
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:08.693,0.219,EMG,,,,,,,,,,,0.0116,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:08.803,0.328,EMG,,,,,,,,,,,0.0118,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:08.896,0.422,EMG,,,,,,,,,,,0.0407,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.007,0.531,EMG,,,,,,,,,,,0.0944,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.099,0.625,EMG,,,,,,,,,,,0.0116,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.192,0.719,EMG,,,,,,,,,,,0.0117,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.303,0.828,EMG,,,,,,,,,,,0.1382,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.396,0.922,EMG,,,,,,,,,,,0.0507,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.506,1.031,EMG,,,,,,,,,,,0.0110,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.599,1.125,EMG,,,,,,,,,,,0.0134,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.692,1.219,EMG,,,,,,,,,,,0.1813,,FLEX
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.802,1.328,EMG,,,,,,,,,,,0.0126,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:09.897,1.422,EMG,,,,,,,,,,,0.0115,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.005,1.531,EMG,,,,,,,,,,,0.0144,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.098,1.625,EMG,,,,,,,,,,,0.1984,,FLEX
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.192,1.719,EMG,,,,,,,,,,,0.0106,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.302,1.828,EMG,,,,,,,,,,,0.0119,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.395,1.922,EMG,,,,,,,,,,,0.0195,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.505,2.031,EMG,,,,,,,,,,,0.1217,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.598,2.125,EMG,,,,,,,,,,,0.0109,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.693,2.219,EMG,,,,,,,,,,,0.0118,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.803,2.328,EMG,,,,,,,,,,,0.1198,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:10.896,2.422,EMG,,,,,,,,,,,0.0649,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:11.005,2.531,EMG,,,,,,,,,,,0.0127,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:11.100,2.625,EMG,,,,,,,,,,,0.0111,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:11.193,2.719,EMG,,,,,,,,,,,0.1664,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:11.303,2.828,EMG,,,,,,,,,,,0.0114,,rest
+1,emgloop-20260525-013408,read_tick,1,READ,2026-05-25T01:34:11.396,2.922,EMG,,,,,,,,,,,0.0131,,rest
+1,emgloop-20260525-013408,read_summary,1,READ,2026-05-25T01:34:11.489,3.016,EMG,3.000,9560,0,511.739,103.303,75.3,951.0,54.796,202.954,64.842,,0.1000,read-pass summary
+1,emgloop-20260525-013408,stim_start,1,STIM,2026-05-25T01:34:11.491,3.016,,2.000,,,,,,,,,,,,CUE-ONLY (no output to body): PEMF PASS -- run your certified PEMF device now
+1,emgloop-20260525-013408,stim_end,1,STIM,2026-05-25T01:34:13.499,5.016,,2.000,,,,,,,,,,,,stim cue window elapsed (user operated their own certified device)
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:13.499,5.016,EMG,,,,,,,,,,,0.0116,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:13.600,5.125,EMG,,,,,,,,,,,0.2154,,FLEX
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:13.693,5.219,EMG,,,,,,,,,,,0.0144,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:13.804,5.328,EMG,,,,,,,,,,,0.0133,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:13.896,5.422,EMG,,,,,,,,,,,0.0127,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.006,5.531,EMG,,,,,,,,,,,0.1738,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.099,5.625,EMG,,,,,,,,,,,0.0125,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.192,5.719,EMG,,,,,,,,,,,0.0107,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.302,5.828,EMG,,,,,,,,,,,0.0664,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.395,5.922,EMG,,,,,,,,,,,0.1326,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.506,6.031,EMG,,,,,,,,,,,0.0102,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.600,6.125,EMG,,,,,,,,,,,0.0139,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.693,6.219,EMG,,,,,,,,,,,0.1029,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.801,6.328,EMG,,,,,,,,,,,0.0387,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:14.897,6.422,EMG,,,,,,,,,,,0.0110,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.005,6.531,EMG,,,,,,,,,,,0.0118,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.098,6.625,EMG,,,,,,,,,,,0.1971,,FLEX
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.194,6.719,EMG,,,,,,,,,,,0.0132,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.302,6.828,EMG,,,,,,,,,,,0.0109,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.397,6.922,EMG,,,,,,,,,,,0.0118,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.506,7.031,EMG,,,,,,,,,,,0.1935,,FLEX
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.599,7.125,EMG,,,,,,,,,,,0.0117,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.692,7.219,EMG,,,,,,,,,,,0.0118,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.803,7.328,EMG,,,,,,,,,,,0.0320,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:15.896,7.422,EMG,,,,,,,,,,,0.1666,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:16.006,7.531,EMG,,,,,,,,,,,0.0114,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:16.099,7.625,EMG,,,,,,,,,,,0.0101,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:16.193,7.719,EMG,,,,,,,,,,,0.0689,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:16.303,7.828,EMG,,,,,,,,,,,0.0553,,rest
+1,emgloop-20260525-013408,read_tick,2,READ,2026-05-25T01:34:16.396,7.922,EMG,,,,,,,,,,,0.0114,,rest
+1,emgloop-20260525-013408,read_summary,2,READ,2026-05-25T01:34:16.492,8.016,EMG,3.000,9520,0,511.300,102.947,86.6,941.7,56.524,220.393,68.505,,0.1000,read-pass summary
+1,emgloop-20260525-013408,stim_start,2,STIM,2026-05-25T01:34:16.493,8.016,,2.000,,,,,,,,,,,,CUE-ONLY (no output to body): PEMF PASS -- run your certified PEMF device now
+1,emgloop-20260525-013408,stim_end,2,STIM,2026-05-25T01:34:18.496,10.016,,2.000,,,,,,,,,,,,stim cue window elapsed (user operated their own certified device)
+1,emgloop-20260525-013408,session_end,0,,2026-05-25T01:34:18.496,10.016,,10.016,,,,,,,,,,,,cycles_completed=2
