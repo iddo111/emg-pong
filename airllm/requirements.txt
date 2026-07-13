@@ -1,0 +1,19 @@
+# AirLLM: run large models on low RAM by streaming layers from disk.
+airllm>=3.0.1
+
+# PyTorch. On a CPU-only laptop install the CPU build to avoid multi-GB CUDA
+# libraries you can't use:
+#     pip install torch --index-url https://download.pytorch.org/whl/cpu
+# On a machine WITH an NVIDIA GPU, install the normal CUDA build instead:
+#     pip install torch
+torch>=2.2
+
+# Pulled in by airllm, listed for clarity / pinning.
+transformers>=4.40
+accelerate>=0.30
+huggingface-hub>=0.23
+safetensors>=0.4
+sentencepiece>=0.2
+
+# OPTIONAL, GPU-only: enables --compression 4bit/8bit. Needs a CUDA GPU.
+# bitsandbytes>=0.43
